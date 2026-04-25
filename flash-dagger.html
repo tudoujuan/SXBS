@@ -227,10 +227,49 @@
             LEVEL_COMPLETE: 'levelcomplete'
         };
         
+        const Physics = {
+            DAGGER_GRAVITY: 0.3,
+            DAGGER_POWER: 15,
+            DAGGER_PREDICTION_STEPS: 80,
+            PLAYER_GRAVITY: 0.5
+        };
+        
         let gameState = GameState.START;
         let currentLevel = 0;
         let cameraX = 0;
         let particles = [];
+        
+        function calculateDaggerVelocity(startX, startY, targetX, targetY) {
+            const dx = targetX - startX;
+            const dy = targetY - startY;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 1) return { vx: 0, vy: 0 };
+            return {
+                vx: (dx / dist) * Physics.DAGGER_POWER,
+                vy: (dy / dist) * Physics.DAGGER_POWER
+            };
+        }
+        
+        function predictDaggerTrajectory(startX, startY, vx, vy, maxSteps) {
+            const points = [];
+            let x = startX;
+            let y = startY;
+            let currentVx = vx;
+            let currentVy = vy;
+            
+            points.push({ x, y });
+            
+            for (let i = 0; i < maxSteps; i++) {
+                currentVy += Physics.DAGGER_GRAVITY;
+                x += currentVx;
+                y += currentVy;
+                points.push({ x, y });
+                
+                if (y > canvas.height + 100) break;
+            }
+            
+            return points;
+        }
         
         class Player {
             constructor(x, y) {
@@ -422,7 +461,6 @@
                 this.active = true;
                 this.stuck = false;
                 this.angle = Math.atan2(vy, vx);
-                this.gravity = 0.3;
                 this.rotationSpeed = 0.2;
             }
             
@@ -430,7 +468,7 @@
                 if (!this.active) return;
                 
                 if (!this.stuck) {
-                    this.vy += this.gravity;
+                    this.vy += Physics.DAGGER_GRAVITY;
                     this.x += this.vx;
                     this.y += this.vy;
                     
@@ -1249,15 +1287,9 @@
                 const startX = player.x + player.width / 2;
                 const startY = player.y + player.height / 3;
                 
-                const dx = clickX - startX;
-                const dy = clickY - startY;
-                const dist = Math.sqrt(dx * dx + dy * dy);
+                const velocity = calculateDaggerVelocity(startX, startY, clickX, clickY);
                 
-                const power = 15;
-                const vx = (dx / dist) * power;
-                const vy = (dy / dist) * power;
-                
-                dagger = new Dagger(startX, startY, vx, vy);
+                dagger = new Dagger(startX, startY, velocity.vx, velocity.vy);
                 daggerCooldown = DAGGER_COOLDOWN_MAX;
                 canFlash = true;
                 
@@ -1479,47 +1511,71 @@
             if (dagger && dagger.active) return;
             if (daggerCooldown > 0) return;
             
-            const startX = player.x + player.width / 2 - cameraX;
-            const startY = player.y + player.height / 3;
-            const targetX = mouseX - cameraX;
-            const targetY = mouseY;
+            const startXWorld = player.x + player.width / 2;
+            const startYWorld = player.y + player.height / 3;
+            const targetXWorld = mouseX;
+            const targetYWorld = mouseY;
+            
+            const velocity = calculateDaggerVelocity(startXWorld, startYWorld, targetXWorld, targetYWorld);
+            
+            const trajectory = predictDaggerTrajectory(
+                startXWorld, 
+                startYWorld, 
+                velocity.vx, 
+                velocity.vy, 
+                Physics.DAGGER_PREDICTION_STEPS
+            );
             
             ctx.strokeStyle = 'rgba(0, 255, 255, 0.5)';
             ctx.lineWidth = 2;
             ctx.setLineDash([8, 4]);
             ctx.beginPath();
-            ctx.moveTo(startX, startY);
             
-            const dx = targetX - startX;
-            const dy = targetY - startY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const power = 15;
-            const vx = (dx / dist) * power;
-            const vy = (dy / dist) * power;
-            
-            let px = startX;
-            let py = startY;
-            let pvx = vx;
-            let pvy = vy;
-            
-            for (let i = 0; i < 30; i++) {
-                pvy += 0.3;
-                px += pvx;
-                py += pvy;
-                ctx.lineTo(px, py);
+            for (let i = 0; i < trajectory.length; i++) {
+                const screenX = trajectory[i].x - cameraX;
+                const screenY = trajectory[i].y;
+                
+                if (i === 0) {
+                    ctx.moveTo(screenX, screenY);
+                } else {
+                    ctx.lineTo(screenX, screenY);
+                }
             }
             ctx.stroke();
             ctx.setLineDash([]);
             
-            ctx.fillStyle = '#00ffff';
+            if (trajectory.length > 0) {
+                const lastPoint = trajectory[trajectory.length - 1];
+                const lastScreenX = lastPoint.x - cameraX;
+                const lastScreenY = lastPoint.y;
+                
+                ctx.fillStyle = 'rgba(255, 100, 100, 0.8)';
+                ctx.beginPath();
+                ctx.arc(lastScreenX, lastScreenY, 6, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#ff4444';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(lastScreenX - 10, lastScreenY);
+                ctx.lineTo(lastScreenX + 10, lastScreenY);
+                ctx.moveTo(lastScreenX, lastScreenY - 10);
+                ctx.lineTo(lastScreenX, lastScreenY + 10);
+                ctx.stroke();
+            }
+            
+            const mouseScreenX = mouseX - cameraX;
+            const mouseScreenY = mouseY;
+            ctx.strokeStyle = '#00ffff';
+            ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.arc(targetX, targetY, 8, 0, Math.PI * 2);
+            ctx.arc(mouseScreenX, mouseScreenY, 8, 0, Math.PI * 2);
             ctx.stroke();
             ctx.beginPath();
-            ctx.moveTo(targetX - 12, targetY);
-            ctx.lineTo(targetX + 12, targetY);
-            ctx.moveTo(targetX, targetY - 12);
-            ctx.lineTo(targetX, targetY + 12);
+            ctx.moveTo(mouseScreenX - 12, mouseScreenY);
+            ctx.lineTo(mouseScreenX + 12, mouseScreenY);
+            ctx.moveTo(mouseScreenX, mouseScreenY - 12);
+            ctx.lineTo(mouseScreenX, mouseScreenY + 12);
             ctx.stroke();
         }
         
