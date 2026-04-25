@@ -1399,6 +1399,7 @@
         }
         
         function drawPlatforms() {
+            if (!platforms || platforms.length === 0) return;
             for (let platform of platforms) {
                 const drawX = platform.x - cameraX;
                 
@@ -1430,6 +1431,7 @@
         }
         
         function drawGoal() {
+            if (!goal) return;
             const drawX = goal.x - cameraX;
             
             const glow = ctx.createRadialGradient(
@@ -1473,6 +1475,7 @@
         
         function drawAimLine() {
             if (gameState !== GameState.PLAYING) return;
+            if (!player) return;
             if (dagger && dagger.active) return;
             if (daggerCooldown > 0) return;
             
